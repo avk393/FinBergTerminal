@@ -14,29 +14,29 @@ npm run dev        # runs entirely on mock data
 This AI-native dashboard is built to fit your long-term trading style and strategies. Customize it with your own market direction theories, specific academic papers or youtube video strategies, and correlate stocks to macroeconomic indicators that you find relevant. Below is a 
 
 ### Main Dashboard
-![alt text] (https://github.com/avk393/FinTerm/blob/main/images/main_dashboard.png)
+![alt text](https://github.com/avk393/FinTerm/blob/main/images/main_dashboard.png)
 
 ### Macro Economic Indicators
 Many stocks in the S&P500 can be heavily tied to macro economic trends. Industrial manufacturing, real estate, automotive, travel, retail, etc. can all be found to have heavy correlations with certain macro economic conditions. However, it can take a lot of time and research to know which indicators correlate to which industry and how each one is trending. The macro economic indicator module can help investors see which macro conditions correlate strongest with the selected stock and also see which direction those indicators are shifting towards. 
 
-![alt text] (https://github.com/avk393/FinTerm/blob/main/images/macro_indicators.png)
-![alt text] (https://github.com/avk393/FinTerm/blob/main/images/macro_correlation.png)
+![alt text](https://github.com/avk393/FinTerm/blob/main/images/macro_indicators.png)
+![alt text](https://github.com/avk393/FinTerm/blob/main/images/macro_correlation.png)
 
 Currently there is a previously stored set of macro economic conditions and their data, but future implementation features will allow users to add their own correlation data. 
 
-### Built to your trading strategies
+### Built to evaluate own theories
 Often times, traders have specific theories that translate to markets. For example, I know most companies that have strong government relations with either government contracts or government investment have a good chance at succeeding long-term. I have built a feature that can extrapolate these theories onto any stock to see if a company fits your strategy. All you need to do is type in your theory, and 
 
-![alt text] (https://github.com/avk393/FinTerm/blob/main/images/knowledge_base_signals.png)
+![alt text](https://github.com/avk393/FinTerm/blob/main/images/knowledge_base_signals.png)
 
 ### Frameworks
 I have spent lots of time watching financial youtube videos or reading papers, and always ultimately decided they are too technical for me to try. However, imagine if you could simply tell an application to convert that paper or video into a framework and see if the strategy really works. This is exactly what I have done for this application. Enter the link to the youtube video or paper like below. 
 
-![alt text] (https://github.com/avk393/FinTerm/blob/main/images/technical_lessons.png)
+![alt text](https://github.com/avk393/FinTerm/blob/main/images/technical_lessons.png)
 
 Then watch the application ingest it, create the framework the video or paper presents, and apply it to the stock. **Work in progress to make data presentable** 
 
-![alt text] (https://github.com/avk393/FinTerm/blob/main/images/frameworks.png)
+![alt text](https://github.com/avk393/FinTerm/blob/main/images/frameworks.png)
 
 
 ## Setup
