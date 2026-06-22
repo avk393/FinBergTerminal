@@ -106,7 +106,7 @@ export default function Page() {
               href="/lessons"
               className="block w-full rounded-lg bg-rh-border px-4 py-3 text-center text-sm font-medium text-rh-text hover:bg-rh-elevated transition-colors border border-rh-border"
             >
-              Technical Lessons
+              Add Technical Lessons
             </Link>
           </div>
           <Watchlist news={news} loading={loadingNews} />

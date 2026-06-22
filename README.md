@@ -1,8 +1,6 @@
 # Portfolio — Robinhood-style dashboard (Next.js + Alpaca)
 
-A portfolio dashboard styled after Robinhood, built with **Next.js (App Router)**,
-**React**, **TypeScript**, and **Tailwind CSS**. Data comes from **Alpaca**, with a
-mock-data fallback so the UI works the moment you `npm run dev` — no keys required.
+A next-gen portfolio dashboard styled after Robinhood, built AI features and functionality to adapt to your trading views
 
 ## Quick start
 
@@ -25,6 +23,7 @@ ALPACA_SECRET_KEY
 ANTHROPIC_API_KEY
 NEON_DATABASE_URL
 FRED_API_KEY
+VOYAGE_API_KEY
 
 Use the tables_schema.html to setup your own DB, and run the following python files to populate your tables:
 

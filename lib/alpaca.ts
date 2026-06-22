@@ -127,7 +127,10 @@ export async function getPortfolioHistory(range: TimeRange): Promise<PortfolioHi
 
 // ---- Stock bars (historical price chart) ---------------------------------
 
-function stockBarsParams(range: TimeRange): { timeframe: string; start: string } {
+// Maps our UI ranges to the Alpaca historical-bars (timeframe, start) the stock
+// page chart uses. Exported so other consumers (e.g. the implied-volatility
+// framework resolver) can mirror the chart's exact timeline.
+export function stockBarsParams(range: TimeRange): { timeframe: string; start: string } {
   const now = Date.now();
   const daysAgo = (d: number) => new Date(now - d * 86_400_000).toISOString();
   switch (range) {
@@ -141,6 +144,30 @@ function stockBarsParams(range: TimeRange): { timeframe: string; start: string }
   }
 }
 
+/** A single OHLC bar (Alpaca shape), exposing close + volume + timestamp. */
+export interface StockBar {
+  t: string; // RFC-3339 timestamp
+  c: number; // close
+  v?: number; // bar volume (shares); optional — not every consumer needs it
+}
+
+/**
+ * Fetch the raw close-series bars for a symbol over a chart TimeRange, using the
+ * same (timeframe, start) the chart uses. Returns null when credentials are
+ * missing/mock mode is on (the caller decides how to treat that). Throws on a
+ * non-OK Alpaca response, like the other data calls.
+ */
+export async function getStockBarsRaw(symbol: string, range: TimeRange): Promise<StockBar[] | null> {
+  if (isMock()) return null;
+  const { timeframe, start } = stockBarsParams(range);
+  const data = await get<{ bars: Record<string, StockBar[]> }>(
+    DATA,
+    "/v2/stocks/bars",
+    { symbols: symbol, timeframe, start, adjustment: "split", limit: "10000" }
+  );
+  return data.bars[symbol] ?? [];
+}
+
 export async function getStockBars(symbol: string, range: TimeRange): Promise<PortfolioHistory> {
   if (isMock()) {
     const n = 80;
@@ -152,14 +179,7 @@ export async function getStockBars(symbol: string, range: TimeRange): Promise<Po
     return { range, points, baseValue: points[0].v };
   }
 
-  const { timeframe, start } = stockBarsParams(range);
-  const data = await get<{ bars: Record<string, { t: string; c: number }[]> }>(
-    DATA,
-    "/v2/stocks/bars",
-    { symbols: symbol, timeframe, start, adjustment: "split", limit: "10000" }
-  );
-
-  const bars = data.bars[symbol] ?? [];
+  const bars = (await getStockBarsRaw(symbol, range)) ?? [];
   const points = bars.map((b) => ({ t: new Date(b.t).getTime(), v: b.c }));
   return { range, points, baseValue: points[0]?.v ?? 0 };
 }

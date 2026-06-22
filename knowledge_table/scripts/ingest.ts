@@ -40,6 +40,14 @@ import {
   ingestThesis,
   purgeExpiredCache,
 } from '../ingestion/engine'
+import type { IngestionResult } from '../ingestion/types'
+
+function printResult(r: IngestionResult): void {
+  console.log(`Source ID:       ${r.sourceId}`)
+  console.log(`Chunk count:     ${r.chunkCount}`)
+  console.log(`Framework count: ${r.frameworkCount ?? 0}`)
+  console.log(`Title:           ${r.title}`)
+}
 
 // ---------- Arg parsing ----------
 
@@ -90,20 +98,14 @@ async function main(): Promise<void> {
     case 'pdf': {
       const filepath = positional[0]
       if (!filepath) { console.error('pdf requires a filepath'); process.exit(1) }
-      const r = await ingestPdf(filepath, metadata)
-      console.log(`Source ID:   ${r.sourceId}`)
-      console.log(`Chunk count: ${r.chunkCount}`)
-      console.log(`Title:       ${r.title}`)
+      printResult(await ingestPdf(filepath, metadata))
       break
     }
 
     case 'youtube': {
       const url = positional[0]
       if (!url) { console.error('youtube requires a URL'); process.exit(1) }
-      const r = await ingestYoutube(url, metadata)
-      console.log(`Source ID:   ${r.sourceId}`)
-      console.log(`Chunk count: ${r.chunkCount}`)
-      console.log(`Title:       ${r.title}`)
+      printResult(await ingestYoutube(url, metadata))
       break
     }
 
@@ -111,10 +113,7 @@ async function main(): Promise<void> {
       const rawText = positional[0]
       const title = flags.title ?? 'Untitled'
       if (!rawText) { console.error('text requires raw text as first argument'); process.exit(1) }
-      const r = await ingestText(rawText, title, metadata)
-      console.log(`Source ID:   ${r.sourceId}`)
-      console.log(`Chunk count: ${r.chunkCount}`)
-      console.log(`Title:       ${r.title}`)
+      printResult(await ingestText(rawText, title, metadata))
       break
     }
 

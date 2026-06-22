@@ -1,10 +1,21 @@
 import { Pool, PoolClient } from 'pg'
 import { YoutubeTranscript } from 'youtube-transcript'
-import OpenAI from 'openai'
 import Anthropic from '@anthropic-ai/sdk'
 import { readFileSync } from 'fs'
 import { basename } from 'path'
-import type { ChunkMetadata, IngestionResult, ThesisBelief } from './types'
+import type {
+  ChunkMetadata,
+  IngestionResult,
+  ThesisBelief,
+  IndexedChunk,
+  FrameworkSpec,
+} from './types'
+import type { ParsedSegment } from './clean'
+import { normalizeWhitespace, stripInlineTags, dedupeSegments } from './clean'
+import { chunkText as chunkTokens, chunkSegments, augmentForEmbedding, type Chunk } from './chunk'
+import { embedTexts } from './embed'
+import { getExtractor } from './extract'
+import { storeFrameworks } from './store'
 
 // ---------- DB connection ----------
 
@@ -18,42 +29,16 @@ function getPool(): Pool {
   return pool
 }
 
+// Test seam: inject a fake client factory so the data layer can be exercised
+// without a live database. Production leaves this null and uses the pool.
+let clientFactory: (() => Promise<PoolClient>) | null = null
+export function setClientFactory(fn: (() => Promise<PoolClient>) | null): void {
+  clientFactory = fn
+}
+
 export async function getClient(): Promise<PoolClient> {
+  if (clientFactory) return clientFactory()
   return getPool().connect()
-}
-
-// ---------- Chunking ----------
-
-export function chunkText(text: string, chunkSize = 500, overlap = 50): string[] {
-  // 1 token ≈ 0.75 words → chunkSize tokens ≈ chunkSize × 0.75 words
-  const wordsPerChunk = Math.max(1, Math.floor(chunkSize * 0.75))
-  const overlapWords = Math.max(0, Math.min(Math.floor(overlap * 0.75), wordsPerChunk - 1))
-  const step = wordsPerChunk - overlapWords
-
-  const words = text.split(/\s+/).filter(w => w.length > 0)
-  if (words.length === 0) return []
-
-  const chunks: string[] = []
-  for (let i = 0; i < words.length; i += step) {
-    chunks.push(words.slice(i, i + wordsPerChunk).join(' '))
-  }
-  return chunks
-}
-
-// ---------- Embedding ----------
-
-export async function embedTexts(texts: string[]): Promise<number[][]> {
-  if (texts.length === 0) return []
-  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
-  const results: number[][] = []
-
-  for (let i = 0; i < texts.length; i += 100) {
-    const batch = texts.slice(i, i + 100)
-    const response = await client.embeddings.create({ model: 'text-embedding-3-small', input: batch })
-    // preserve insertion order
-    results.push(...response.data.sort((a, b) => a.index - b.index).map(e => e.embedding))
-  }
-  return results
 }
 
 // ---------- Internal helpers ----------
@@ -62,20 +47,52 @@ function toVectorString(embedding: number[]): string {
   return `[${embedding.join(',')}]`
 }
 
-async function bulkInsertChunks(
+/**
+ * Embed chunks (augmented text) and persist them with raw content + metadata.
+ * Returns IndexedChunks for the extraction step.
+ */
+async function embedAndStoreChunks(
   client: PoolClient,
   sourceId: string,
-  chunks: string[],
-  embeddings: number[][],
-  metadata: ChunkMetadata,
-): Promise<void> {
+  title: string,
+  chunks: Chunk[],
+  baseMetadata: ChunkMetadata,
+): Promise<IndexedChunk[]> {
+  if (chunks.length === 0) return []
+  const augmented = chunks.map(c => augmentForEmbedding(title, c))
+  const embeddings = await embedTexts(augmented)
+
   for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i]
+    const metadata = { ...baseMetadata, ...chunk.metadata, locator: chunk.locator }
     await client.query(
       `INSERT INTO knowledge_chunks (source_id, chunk_index, content, embedding, metadata)
        VALUES ($1, $2, $3, $4::vector, $5)`,
-      [sourceId, i, chunks[i], toVectorString(embeddings[i]), JSON.stringify(metadata)],
+      [sourceId, chunk.index, chunk.content, toVectorString(embeddings[i]), JSON.stringify(metadata)],
     )
   }
+
+  return chunks.map(c => ({ index: c.index, content: c.content, locator: c.locator }))
+}
+
+/**
+ * Extract reusable, stock-agnostic frameworks from the indexed chunks and store
+ * them for this source (delete-then-insert; safe to re-run). Returns the count.
+ */
+async function extractAndStoreFrameworks(
+  client: PoolClient,
+  sourceId: string,
+  sourceType: string,
+  title: string,
+  indexed: IndexedChunk[],
+): Promise<number> {
+  const specs: FrameworkSpec[] = await getExtractor().extract(sourceType, title, indexed)
+  return storeFrameworks(client, sourceId, specs)
+}
+
+// Build text-chunks (PDF/manual/academic) into our Chunk[] form.
+function buildTextChunks(text: string): Chunk[] {
+  return chunkTokens(normalizeWhitespace(text))
 }
 
 // ---------- ingestPdf ----------
@@ -91,8 +108,7 @@ export async function ingestPdf(
   const title = basename(filepath)
   const merged: ChunkMetadata = { tickers: [], sector: '', ...metadata }
 
-  const chunks = chunkText(pdf.text)
-  const embeddings = await embedTexts(chunks)
+  const chunks = buildTextChunks(pdf.text)
 
   const db = await getClient()
   try {
@@ -102,9 +118,10 @@ export async function ingestPdf(
       [title, filepath],
     )
     const sourceId = rows[0].id
-    await bulkInsertChunks(db, sourceId, chunks, embeddings, merged)
+    const indexed = await embedAndStoreChunks(db, sourceId, title, chunks, merged)
+    const frameworkCount = await extractAndStoreFrameworks(db, sourceId, 'pdf', title, indexed)
     await db.query('COMMIT')
-    return { sourceId, chunkCount: chunks.length, title }
+    return { sourceId, chunkCount: chunks.length, title, frameworkCount }
   } catch (err) {
     await db.query('ROLLBACK')
     throw err
@@ -123,12 +140,23 @@ export async function ingestYoutube(
   if (!match) throw new Error(`Could not extract video ID from URL: ${url}`)
   const videoId = match[1]
 
-  let transcript: string
+  let segments: ParsedSegment[]
   try {
-    const segments = await YoutubeTranscript.fetchTranscript(videoId)
-    transcript = segments.map(s => s.text).join(' ')
-  } catch {
-    throw new Error(`Transcript unavailable for video: ${videoId}`)
+    const raw = await YoutubeTranscript.fetchTranscript(videoId)
+    // youtube-transcript returns {text, offset, duration} in seconds. Clean
+    // inline tags / rolling duplicates and carry timing for citation.
+    const timed = raw
+      .map(s => ({
+        start: s.offset,
+        end: s.offset + s.duration,
+        text: normalizeWhitespace(stripInlineTags(s.text)),
+      }))
+      .filter(s => s.text.length > 0)
+    segments = dedupeSegments(timed)
+    if (segments.length === 0) throw new Error('empty transcript')
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'unknown'
+    throw new Error(`Transcript unavailable for video ${videoId}: ${reason}`)
   }
 
   let title = videoId
@@ -146,8 +174,7 @@ export async function ingestYoutube(
   }
 
   const merged: ChunkMetadata = { tickers: [], sector: '', ...metadata }
-  const chunks = chunkText(transcript)
-  const embeddings = await embedTexts(chunks)
+  const chunks = chunkSegments(segments)
 
   const db = await getClient()
   try {
@@ -157,9 +184,10 @@ export async function ingestYoutube(
       [title, url],
     )
     const sourceId = rows[0].id
-    await bulkInsertChunks(db, sourceId, chunks, embeddings, merged)
+    const indexed = await embedAndStoreChunks(db, sourceId, title, chunks, merged)
+    const frameworkCount = await extractAndStoreFrameworks(db, sourceId, 'youtube', title, indexed)
     await db.query('COMMIT')
-    return { sourceId, chunkCount: chunks.length, title }
+    return { sourceId, chunkCount: chunks.length, title, frameworkCount }
   } catch (err) {
     await db.query('ROLLBACK')
     throw err
@@ -176,8 +204,7 @@ export async function ingestText(
   metadata: Partial<ChunkMetadata>,
 ): Promise<IngestionResult> {
   const merged: ChunkMetadata = { tickers: [], sector: '', ...metadata }
-  const chunks = chunkText(text)
-  const embeddings = await embedTexts(chunks)
+  const chunks = buildTextChunks(text)
 
   const db = await getClient()
   try {
@@ -187,9 +214,10 @@ export async function ingestText(
       [title],
     )
     const sourceId = rows[0].id
-    await bulkInsertChunks(db, sourceId, chunks, embeddings, merged)
+    const indexed = await embedAndStoreChunks(db, sourceId, title, chunks, merged)
+    const frameworkCount = await extractAndStoreFrameworks(db, sourceId, 'manual', title, indexed)
     await db.query('COMMIT')
-    return { sourceId, chunkCount: chunks.length, title }
+    return { sourceId, chunkCount: chunks.length, title, frameworkCount }
   } catch (err) {
     await db.query('ROLLBACK')
     throw err

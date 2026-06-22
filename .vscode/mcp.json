@@ -1,0 +1,9 @@
+{
+	"servers": {
+		"alpaca-us": {
+			"type": "http",
+			"url": "https://docs.alpaca.markets/mcp"
+		}
+	},
+	"inputs": []
+}

@@ -11,6 +11,7 @@ import type { TimeRange } from "@/types/portfolio";
 import MacroIndicators from "@/components/MacroIndicators";
 import StockNews from "@/components/StockNews";
 import KnowledgeBaseSignals from "@/components/KnowledgeBaseSignals";
+import StockFrameworks from "@/components/StockFrameworks";
 
 type NewsTab = "news" | "signals";
 
@@ -139,6 +140,15 @@ export default function StockDetail({ symbol }: Props) {
               selectedIndicatorId={selectedIndicatorId}
               onSelectIndicator={handleSelectIndicator}
             />
+          </section>
+
+          {/* Frameworks */}
+          <section className="rounded-xl border border-rh-border bg-rh-surface p-6">
+            <h2 className="mb-1 text-lg font-bold">Frameworks</h2>
+            <p className="mb-4 text-sm text-rh-muted">
+              Apply a framework extracted from your knowledge base to {symbol}.
+            </p>
+            <StockFrameworks symbol={symbol} />
           </section>
         </div>
 
