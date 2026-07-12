@@ -101,12 +101,18 @@ export default function Page() {
 
         {/* Right: nav + news */}
         <div className="flex flex-col gap-4">
-          <div className="rounded-lg bg-rh-elevated p-4">
+          <div className="rounded-lg bg-rh-elevated p-4 flex flex-col gap-3">
             <Link
               href="/lessons"
               className="block w-full rounded-lg bg-rh-border px-4 py-3 text-center text-sm font-medium text-rh-text hover:bg-rh-elevated transition-colors border border-rh-border"
             >
               Add Technical Lessons
+            </Link>
+            <Link
+              href="/congress"
+              className="block w-full rounded-lg bg-rh-border px-4 py-3 text-center text-sm font-medium text-rh-text hover:bg-rh-elevated transition-colors border border-rh-border"
+            >
+              Politician Tracker
             </Link>
           </div>
           <Watchlist news={news} loading={loadingNews} />
